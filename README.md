@@ -76,12 +76,40 @@ The button *changer** exists to correct the displayed name on your discord activ
 | **🗕 réduire** | Puts console + GUI in taskbar without killing bridge |
 | **⏻ quitter**, ou fermer la console | Kills all |
 
+### The dragon
+
+The little dragon on the retro screen is your guide : he **says** the line written above him, opening and closing his mouth while it's displayed !
+
+Two buttons on the screen turn things off if you'd rather have it quiet : **DRAGON ON/OFF** and **PLUIE ON/OFF** for the matrix rain. Both remember your choice.
+
 ## Current save game (only for Stellaris for now !)
 
 When a game savefile can be read, a card will appear under 'Etat' inside the applet's GUI, showing you what Steam's rich presence doesn't. 
 e.g for Stellaris: empire name, in-game date, fleet, planets, DLCs, and the **flag rebuilt** from the game's own masks (it exists nowhere as an image).
 
 This part doesn't generalise: every publisher invents its own save format. Adding a game means writing one function in `stellaris.js` and listing it in the `LECTEURS` registry — without touching the bridge. Everything else (the line, cover art, playtime, achievements, Discord application, install folder) works with **any** Steam game.
+
+⚠️ Since Stellaris 4.4, an **autosave** doesn't carry the flag, the portrait or the counters anymore, only the date. SRPD keeps the date from the newest save and takes everything else from your last complete one, so you don't lose your flag while playing !
+
+### Species portraits (optional)
+
+Stellaris portraits are **3D models** : unlike the flag, there is no flat image of them anywhere inside the game, so SRPD can't rebuild one.
+
+If you want your species' face inside the save card, grab **`portraits-stellaris.zip`** from the [Releases](../../releases) and unzip it into a `portraits/` folder, right next to `pont.js`. That's all ! Without it everything still works, the card simply won't show a portrait.
+
+The key written inside your savefile (`aqu1`, `pla11`, `mam6` …) doesn't match the image names at all, so SRPD reads the game's own portrait definitions to figure out which one you're playing.
+
+### Species badge on Discord (optional)
+
+Discord only displays images it can fetch from a **public address** : a portrait served from your own machine can never show up on your activity card, no matter what.
+
+If you want the little round species badge in the corner of the cover art, set `portraitsUrl` inside `config.json` :
+
+```json
+"portraitsUrl": "https://raw.githubusercontent.com/ElliothDracke/SRPD_du_pauvre/main/portraits/"
+```
+
+Leave it empty and there's just no badge, nothing breaks.
 
 ## What it costs
 
