@@ -37,6 +37,9 @@ const defauts = {
   autoApp: true,     // sinon : chercher le jeu dans la table publique de Discord et emprunter son application
   montrerHeures: true,
   montrerSucces: true,
+  // 🔘 ou vivent PUBLIQUEMENT les images de portrait, pour la pastille Discord. Vide = pas de
+  //    pastille : celles du disque ne servent qu'a la fenetre, tes amis ne peuvent pas les voir.
+  portraitsUrl: "",
 };
 let cfg = { ...defauts };
 try { cfg = { ...defauts, ...JSON.parse(fs.readFileSync(CFG, "utf8")) }; } catch (e) {}
@@ -55,6 +58,7 @@ const sauverCfg = () => { try { fs.writeFileSync(CFG, JSON.stringify(cfg, null, 
 const etat = {
   steam: "?",          // ok | eteint | sansDebug
   discord: "?",        // ok | absent
+  discordMs: null,     // duree de la derniere poignee de main reussie
   jeu: null,
   ligne: null,         // la fameuse ligne de rich presence
   cible: null,         // titre de la cible CEF qui la fournit
@@ -224,11 +228,20 @@ const brancherDiscord = id => (fileDiscord = fileDiscord.catch(() => {}).then(()
    « absent » pour de bon : la cible n'ayant pas change, plus rien ne cherchait a s'y rebrancher et
    il fallait cliquer ⟳ pour retrouver sa presence. On retente — mais SANS retenir la lecture :
    un Discord ferme met dix secondes a le dire, et Steam n'a pas a les attendre. */
+/* ⏳ RECUL PROGRESSIF, PAS UN PALIER UNIQUE. Le cas de loin le plus frequent n'est pas « Discord est
+   ferme » mais « Discord etait occupe une seconde » — son tuyau ne se libere pas d'un coup quand un
+   client s'en va, et enchainer les relances suffit a le faire echouer. Attendre 30 s pour ca, c'est
+   une demi-minute de carte vide pour rien. On retente donc vite d'abord, puis on s'espace si ca
+   s'obstine : la panne reelle finit au meme rythme qu'avant, sans marteler. */
+const RECULS = [3000, 8000, 20000, 30000];
+let echecsDiscord = 0;
 function veillerDiscord() {
-  if (pret && rpc && etat.discord === "ok") return;
-  if (Date.now() - dernierEssai < 30000) return;
+  if (pret && rpc && etat.discord === "ok") { echecsDiscord = 0; return; }
+  if (Date.now() - dernierEssai < RECULS[Math.min(echecsDiscord, RECULS.length - 1)]) return;
   brancherDiscord();   // volontairement sans await
 }
+// 4200 ms se lit mieux en « 4,2 s » ; sous la seconde on garde les millisecondes, elles parlent
+const duree = ms => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1).replace(".", ",") + " s";
 async function _brancher(id, repli) {
   dernierEssai = Date.now();
   if (!id) await tableDiscord().catch(() => {});   // savoir quelle application viser avant de viser
@@ -237,6 +250,10 @@ async function _brancher(id, repli) {
   rpc = null; pret = false; etat.discord = "?";
   await jeter(vieux);
   clientActuel = cible; dernierEnvoye = null;      // nouvelle application = il faut tout re-pousser
+  /* ⏱️ ON CHRONOMETRE LA POIGNEE DE MAIN. Le tuyau de Discord ne se libere pas d'un coup quand un
+     client s'en va : en enchainant les relances, la connexion passe de quasi instantanee a plusieurs
+     secondes. Sans chiffre on croit que c'est nous qui ramons. */
+  const t0 = Date.now();
   const c = new DiscordRPC.Client({ transport: "ipc" });
   // 👤 `rpc.user` arrive avec la poignee de main : identifiant, pseudo ET empreinte d'avatar. Rien
   //    a demander de plus, l'aperçu peut donc montrer TON visage et pas un carre gris.
@@ -247,7 +264,8 @@ async function _brancher(id, repli) {
     etat.avatar = u.id && u.avatar
       ? "https://cdn.discordapp.com/avatars/" + u.id + "/" + u.avatar + ".png?size=64"
       : "https://cdn.discordapp.com/embed/avatars/0.png";
-    dire("Discord connecte (" + (u.username || "?") + ")", "ok");
+    etat.discordMs = Date.now() - t0; echecsDiscord = 0;
+    dire("Discord connecte (" + (u.username || "?") + ") en " + duree(etat.discordMs), "ok");
   });
   rpc = c;
   let ennui = null;
@@ -255,7 +273,8 @@ async function _brancher(id, repli) {
   catch (e) {
     ennui = e.message;
     if (rpc === c) { rpc = null; pret = false; }
-    etat.discord = "absent";
+    etat.discord = "absent"; etat.discordMs = null;   // un echec n'a pas de duree a afficher
+    echecsDiscord++;                                  // l'attente avant la prochaine tentative s'allonge
     await jeter(c);
   }
   // 🏷️ le nom que Discord AFFICHERA : son point public le donne sans authentification. Mieux vaut
@@ -346,6 +365,25 @@ const detailJeu = (jeu, s) => {
   return [redit && plus.length ? null : jeu, ...plus].filter(Boolean).join("  ·  ");
 };
 
+/* 🛈 LA BULLE AU SURVOL DE LA JAQUETTE : une seule ligne, texte brut, 128 caracteres — ni gras, ni
+   retour a la ligne. On n'y met donc QUE ce que la ligne Steam ne dit pas deja : elle annonce
+   l'empire et l'annee, on garde le jour, le mois et les compteurs. Sans sauvegarde lisible elle
+   retombe sur le nom du jeu, comme avant.
+   ⚠️ `parApiWeb` pousse SANS passer par lirePartie : sans la garde sur le nom, la partie du dernier
+   jeu lu resterait collee sous la carte du suivant. */
+const pluriel = (n, mot) => n + " " + mot + (n > 1 ? "s" : "");
+const survol = jeu => {
+  const p = etat.partie;
+  if (!p || p.erreur || !p.jeu || !jeu || p.jeu.toLowerCase() !== jeu.toLowerCase()) return jeu;
+  const bouts = [
+    p.espece || null,
+    p.planetes ? pluriel(p.planetes, "planet") : null,
+    p.flottes ? pluriel(p.flottes, "fleet") : null,
+    p.date || null,
+  ].filter(Boolean);
+  return bouts.length ? bouts.join("  ·  ").slice(0, 128) : jeu;
+};
+
 let dernierEnvoye = null;
 async function pousser(jeu, ligne) {
   if (!pret || !rpc) return;   // le raccord d'application se fait en amont, des la lecture
@@ -354,20 +392,31 @@ async function pousser(jeu, ligne) {
   //    moniteur, on l'a deja sous la main des que l'appid est connu.
   const image = etat.jaquette || cfg.grandeImage;
   const details = etat.details = detailJeu(jeu, await statsSteam(etat.appid));
-  /* ⚠️ LA SIGNATURE PORTE TOUT CE QUI PART — jeu, ligne, premiere ligne composee ET image.
+  const bulle = survol(jeu);
+  /* 🔘 LA PASTILLE DANS LE COIN DE LA JAQUETTE. Discord ne lit que des adresses PUBLIQUES : le
+     portrait servi sur 127.0.0.1 n'existe que pour toi. Il faut donc que les images vivent quelque
+     part que tes amis puissent atteindre — d'ou `portraitsUrl`, vide par defaut. Sans elle, pas de
+     pastille, et rien ne casse. */
+  const p = etat.partie;
+  const petite = cfg.portraitsUrl && p && p.fichierPortrait && p.jeu && jeu
+    && p.jeu.toLowerCase() === jeu.toLowerCase()
+    ? cfg.portraitsUrl.replace(/\/*$/, "/") + encodeURIComponent(p.fichierPortrait) : "";
+  /* ⚠️ LA SIGNATURE PORTE TOUT CE QUI PART — jeu, ligne, premiere ligne composee, image ET bulle.
      Avec le jeu et la ligne seuls, un succes debloque ne repartait jamais, et la jaquette qui
-     arrive UN TOUR APRES le nom du jeu (l'appid se lit plus tard) restait le logo pour toujours. */
-  if (signature + details + image === dernierEnvoye) return;   // rien n'a change : on n'ecrit pas
+     arrive UN TOUR APRES le nom du jeu (l'appid se lit plus tard) restait le logo pour toujours.
+     Meme piege pour la bulle : la date avance a chaque autosave sans que le jeu ni la ligne bougent. */
+  if (signature + details + image + bulle + petite === dernierEnvoye) return;   // rien n'a change : on n'ecrit pas
   if (!debut) debut = Date.now();
   etat.debut = debut;   // l'aperçu recalcule le chrono lui-meme, comme le fait Discord
   const act = {
     details,
     largeImageKey: image,
-    largeImageText: jeu,
+    largeImageText: bulle,
     startTimestamp: debut,
   };
   if (ligne) act.state = ligne.length > 128 ? ligne.slice(0, 125) + "..." : ligne;
-  try { await rpc.setActivity(act); dernierEnvoye = signature + details + image; etat.derniereEcriture = new Date().toLocaleTimeString("fr-FR");
+  if (petite) { act.smallImageKey = petite; act.smallImageText = (p && p.espece) || jeu; }
+  try { await rpc.setActivity(act); dernierEnvoye = signature + details + image + bulle + petite; etat.derniereEcriture = new Date().toLocaleTimeString("fr-FR");
     dire("envoye a Discord : " + jeu + (ligne ? " — " + ligne : ""), "ok"); }
   catch (e) { dire("echec setActivity : " + e.message, "ko"); }
 }
@@ -524,7 +573,18 @@ async function relancerSteam(force) {
    N'IMPORTE LEQUEL. Steam le dit deux fois : `libraryfolders.vdf` liste les bibliotheques (un jeu
    peut vivre sur un autre disque), et `appmanifest_<appid>.acf` donne le nom du dossier. Aucune
    cle d'API, aucun reseau — c'est de la lecture de fichier. */
+/* ⚠️ ON NE MEMORISE QUE LES SUCCES. Un jeu ne se deplace pas en cours de partie, donc relire ces
+   fichiers a chaque tour ne sert a rien — mais retenir un ECHEC le rendrait definitif : Steam en
+   pleine mise a jour, un manifeste momentanement illisible, et le dossier resterait introuvable
+   jusqu'au prochain lancement. Un echec se retente, il ne se grave pas. */
+const _dossiers = {};
 function dossierJeu(appid) {
+  if (_dossiers[appid]) return _dossiers[appid];
+  const d = _dossierJeu(appid);
+  if (d) _dossiers[appid] = d;
+  return d;
+}
+function _dossierJeu(appid) {
   const bases = [path.join(path.dirname(cfg.steamExe), "steamapps")];
   try {
     const v = fs.readFileSync(path.join(bases[0], "libraryfolders.vdf"), "utf8");
@@ -555,9 +615,15 @@ function lirePartie() {
   if (!etat.appid || !jeux.connait(etat.appid)) { etat.partie = null; _drapeau = null; return; }
   const racine = dossierJeu(etat.appid);
   if (!racine) { etat.partie = null; return; }
-  const r = jeux.lire(etat.appid, racine, DOCS);
+  const r = jeux.lire(etat.appid, racine, DOCS, etat.ligne);
   etat.partie = r ? r.info : null;
   _drapeau = r ? r.png : null;
+  /* 🖼️ le nom du fichier de portrait est resolu ICI, une fois : la fenetre le sert en local et la
+     carte Discord en fabrique une adresse publique. Deux usages, une seule resolution. */
+  if (etat.partie && etat.partie.portrait && etat.partie.fichierPortrait === undefined) {
+    const f = jeux.portrait(etat.appid, racine, etat.partie.portrait, path.join(RACINE, "portraits"));
+    etat.partie.fichierPortrait = f ? path.basename(f) : null;
+  }
 }
 
 // ── trois verifications, pour ne pas avoir a deviner ses reglages ────────────
@@ -770,6 +836,24 @@ const serveur = http.createServer(async (req, rep) => {
     rep.writeHead(200, { "content-type": "image/png", "cache-control": "no-cache" });
     return rep.end(_drapeau);
   }
+  /* 🖼️ le portrait n'existe PAS en image dans le jeu : c'est un modele 3D anime, verifie sur les
+     41 classes. Ce dossier est donc un APPOINT — un fichier par cle de portrait, rempli a la main.
+     Vide, la carte s'en passe simplement. La cle vient du fichier de sauvegarde : on la valide
+     avant d'en faire un chemin, sinon elle irait ou elle veut. */
+  if (u.pathname === "/portrait.png") {
+    const cle = etat.partie && etat.partie.portrait;
+    const dossier = path.join(RACINE, "portraits");
+    let f = null;
+    if (cle && /^[a-z][a-z0-9_]{0,39}$/i.test(cle)) {
+      // un fichier depose au nom exact de la cle passe avant tout : c'est l'echappatoire manuelle
+      const direct = path.join(dossier, cle + ".png");
+      if (fs.existsSync(direct)) f = direct;
+      else if (etat.appid) f = jeux.portrait(etat.appid, dossierJeu(etat.appid), cle, dossier);
+    }
+    if (!f || !fs.existsSync(f)) { rep.writeHead(404); return rep.end(); }
+    rep.writeHead(200, { "content-type": "image/png", "cache-control": "no-cache" });
+    return rep.end(fs.readFileSync(f));
+  }
   if (u.pathname === "/etat") {
     rep.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     return rep.end(JSON.stringify({ ...etat, clientActuel, lieAuJeu: (cfg.apps && etat.appid && cfg.apps[etat.appid]) || "", cfg: { ...cfg, steamApiKey: cfg.steamApiKey ? "(enregistree)" : "" } }));
@@ -879,6 +963,17 @@ serveur.listen(PORT_GUI, "127.0.0.1", () => {
   console.log("  Le pont tourne TANT QUE CETTE CONSOLE EST OUVERTE.");
   console.log("  Fermer sa fenetre ne l'arrete pas — relance le raccourci pour la rouvrir.\n");
   ouvrirFenetre(adresse());
+  /* 🔌 ON NE TOUCHE A DISCORD QU'UNE FOIS LE PORT A NOUS. Cet appel etait en bas du fichier, donc
+     execute au chargement : un SECOND lancement se connectait a Discord avant de decouvrir qu'un
+     pont tournait deja, puis mourait deux secondes plus tard. Or la carte appartient a la
+     connexion — en partant, cette instance de passage effacait la presence du vrai pont, qui ne la
+     reecrivait pas puisque rien n'avait change chez lui. Mesure : carte vide ~30 s, le temps que le
+     chien de garde reprenne la main. Double-cliquer le raccourci suffisait a declencher ca.
+     🔎 Et on LIT AVANT de se brancher : se connecter tout de suite, c'est viser l'application par
+     defaut faute de savoir a quoi joue l'utilisateur, puis se rebrancher sur celle du jeu huit
+     secondes plus tard — deux connexions, et un battement sur la carte. La lecture de Steam est
+     locale, elle coute une fraction de seconde ; `unTour` se branche lui-meme en finissant. */
+  unTour(false).catch(() => brancherDiscord());
 });
 // l'adresse ne doit pas survivre au pont : sinon un lancement suivant ouvrirait une vue sur du vide
 // ⚠️ ON N'EFFACE QUE SA PROPRE ADRESSE. En s'arretant, une instance supprimait le fichier sans le
@@ -900,5 +995,3 @@ const menageSortie = () => {
 process.on("exit", menageSortie);
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"])
   process.on(sig, () => { menageSortie(); process.exit(0); });
-
-brancherDiscord();

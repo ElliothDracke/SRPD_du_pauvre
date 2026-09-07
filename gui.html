@@ -248,6 +248,9 @@
   .partie { display:flex; gap:15px; align-items:center; }
   .partie img { width:104px; height:104px; border-radius:9px; flex:none; border:1px solid #2e323a;
     background:#111318; box-shadow:0 2px 10px rgba(0,0,0,.45); }
+  /* le portrait n'est pas carre : on fixe la hauteur, la largeur suit. Il est pousse a DROITE du
+     module — c'est le texte qui prend la place restante. */
+  .partie img.pportrait { width:auto; max-width:104px; object-fit:contain; margin-left:auto; }
   .pcorps { min-width:0; }
   .pnom { font-size:15px; font-weight:600; color:#f2f0f6; line-height:1.3; }
   .pdate { font-size:11.5px; color:var(--or); margin-top:3px; }
@@ -263,7 +266,8 @@
   /* un 21/9 sur un bureau de 1997, ca n'existait pas : on resserre pour que ca ressemble a un ecran */
   .moniteur { background:linear-gradient(#ded6c2,#c9c0a8); border:2px outset #ece5d4; border-radius:6px 6px 10px 10px;
     padding:10px 11px 0; box-shadow:0 2px 6px rgba(0,0,0,.45); margin:16px auto 0; max-width:86%; }
-  .ecran { position:relative; aspect-ratio:460/215; border-radius:12px/9px; overflow:hidden; background:#070b07;
+  /* un peu plus haut qu'un 21/9 : le dragon respire, et sa gueule ne touche plus NO SIGNAL */
+  .ecran { position:relative; aspect-ratio:460/238; border-radius:12px/9px; overflow:hidden; background:#070b07;
     border:2px inset #a89f88; }
   .ecran img { width:100%; height:100%; object-fit:cover; display:block; filter:saturate(.82) contrast(1.12) brightness(.94); }
   /* ⚠️ `display:block` ci-dessus BAT l'attribut `hidden` du navigateur : sans cette ligne, quitter
@@ -302,9 +306,11 @@
   #pluie { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; opacity:.42; }
   #pluie[hidden] { display:none; }
   .veille { z-index:2; }
-  #b-pluie { position:absolute; right:6px; top:5px; z-index:5; font-size:9px; padding:2px 7px; margin:0;
-    opacity:.35; background:rgba(10,16,10,.7); border-color:#1f4a28; color:#7fd897; font-family:"Courier New",monospace; }
-  #b-pluie:hover { opacity:1; border-color:#39d353; color:#c6ffd6; }
+  #b-pluie, #b-dragon { position:absolute; right:6px; top:5px; z-index:5; font-size:9px; padding:2px 7px;
+    margin:0; opacity:.35; background:rgba(10,16,10,.7); border-color:#1f4a28; color:#7fd897;
+    font-family:"Courier New",monospace; }
+  #b-dragon { top:24px; }
+  #b-pluie:hover, #b-dragon:hover { opacity:1; border-color:#39d353; color:#c6ffd6; }
 </style>
 
 <div class="cadre">
@@ -415,6 +421,7 @@
         <div class="pdate" id="p-date"></div>
         <div class="pstats" id="p-stats"></div>
       </div>
+      <img id="p-portrait" class="pportrait" alt="" hidden>
     </div>
   </div>
 </div>
@@ -544,14 +551,26 @@ async function api(q, extra, btn) {
     toast(err.name === "TimeoutError" ? "le pont n'a pas répondu en 30 s" : "le pont est injoignable", "ko");
   }
   if (btn) { btn.classList.remove("occupe"); btn.disabled = false; }
-  await rafraichir();   // c'est lui qui redit l'etat vrai des boutons Démarrer / Arrêter
+  await rafraichir(true);   // c'est lui qui redit l'etat vrai des boutons Démarrer / Arrêter
   return r;
 }
 
-let vuProbleme = null, echecsEtat = 0;
-async function rafraichir() {
+let vuProbleme = null, echecsEtat = 0, dernierEtat = null, derniereDite = null;
+// la fenetre vient de s'ouvrir : le dragon a jusque-la pour dire la premiere phrase
+const finAccueil = Date.now() + 1600;
+async function rafraichir(force) {
   let e;
-  try { e = await (await fetch("/etat?j=" + J, { signal: AbortSignal.timeout(12000) })).json(); echecsEtat = 0; }
+  try {
+    const txt = await (await fetch("/etat?j=" + J, { signal: AbortSignal.timeout(12000) })).text();
+    echecsEtat = 0;
+    /* 🪶 NE RIEN REPEINDRE QUAND RIEN N'A CHANGE. Le pont ne relit Steam que toutes les 8 a 10 s :
+       deux sondages sur trois rendent les MEMES octets, et on rejouait quand meme une trentaine
+       d'ecritures dans le DOM. Une comparaison de chaine coute mille fois moins. `force` sert aux
+       clics, ou l'on veut repeindre meme si l'etat n'a pas bouge. */
+    if (!force && txt === dernierEtat) return;
+    dernierEtat = txt;
+    e = JSON.parse(txt);
+  }
   catch (err) {
     /* 🚪 UNE VUE SANS PONT N'A PLUS DE RAISON D'EXISTER. Si la console est morte, cette fenetre est
        un fantome : invisible, elle survit, et Windows la ressuscite au demarrage suivant — huit
@@ -575,7 +594,12 @@ async function rafraichir() {
   const st = { ok: ["ok", "connecté, lecture active"], sansDebug: ["ko", "ouvert, lecture non activée"],
     eteint: ["ko", "pas ouvert"], "?": ["att", "recherche…"] }[e.steam] || ["att", e.steam];
   past($("p-steam"), st[0]); $("v-steam").textContent = st[1];
-  const d = e.discord === "ok" ? ["ok", "connecté"] : e.discord === "absent" ? ["ko", "injoignable"] : ["att", "connexion…"];
+  // ⏱️ la poignee de main est quasi instantanee au premier lancement et traine quand on enchaine
+  //    les relances : le chiffre evite de croire que c'est le pont qui rame.
+  const dms = e.discordMs == null ? ""
+    : e.discordMs < 1000 ? " · " + e.discordMs + " ms"
+    : " · " + (e.discordMs / 1000).toFixed(1).replace(".", ",") + " s";
+  const d = e.discord === "ok" ? ["ok", "connecté" + dms] : e.discord === "absent" ? ["ko", "injoignable"] : ["att", "connexion…"];
   past($("p-discord"), d[0]); $("v-discord").textContent = d[1];
   past($("p-pont"), e.actif ? "ok" : "ko");
   $("v-pont").textContent = e.actif ? ("en marche" + (e.derniereEcriture ? " · dernière écriture " + e.derniereEcriture : "")) : "à l'arrêt";
@@ -591,7 +615,15 @@ async function rafraichir() {
   $("v-jeu").textContent = e.jeu || (ph === "cherche" ? "recherche…" : "en attente d'un jeu");
   // 📺 la jaquette vient du CDN de Steam : rien a telecharger, rien a stocker, une seule URL par appid
   const img = $("v-jaquette"), sdb = $("v-sdb");
-  if (e.appid && e.jaquette) {
+  /* 🐉 LE TUBE CHAUFFE D'ABORD. Un jeu deja lance a l'ouverture remplace l'ecran de veille avant
+     meme que le dragon ait ouvert la gueule — il n'a jamais l'occasion de parler. On retient donc
+     la jaquette une seconde et demie, ce qu'un vrai moniteur mettait a chauffer.
+     ⚠️ ET ON NE LUI SOUFFLE AUCUN TEXTE : il dit la phrase REELLEMENT affichee au-dessus, celle que
+     l'utilisateur lit. Une phrase d'accueil inventee ici n'apparaissait nulle part — seule sa
+     longueur comptait, et le dragon mimait donc autre chose que ce qu'on voyait. */
+  if (e.appid && e.jaquette && Date.now() < finAccueil && localStorage.getItem("dragon") !== "off") {
+    setTimeout(() => rafraichir(true), finAccueil - Date.now() + 60);
+  } else if (e.appid && e.jaquette) {
     // l'adresse vient du pont, qui l'a demandee a Steam : elle ne se fabrique plus a partir de l'appid
     if (img.dataset.u !== e.jaquette) { img.dataset.u = e.jaquette; img.src = e.jaquette; }
     img.hidden = false; $("v-veille").hidden = true; $("v-nosig").hidden = true; document.getElementById("pluie").hidden = true;
@@ -622,6 +654,9 @@ async function rafraichir() {
   const dit = ph === "cherche" ? ["vide", "recherche…"]
     : e.steam === "eteint" ? ["souci", "Steam n'est pas ouvert — lance-le d'abord !"]
     : e.steam !== "ok" ? ["souci", "Steam est ouvert — clique sur ⟳ relancer Steam"]
+    /* ⏳ « ? » veut dire EN COURS, pas EN PANNE. Au demarrage le pont lit Steam avant de se
+       brancher, donc pendant une seconde tout est vert sauf Discord — et on criait a la panne. */
+    : e.discord === "?" ? ["vide", "connexion à Discord…"]
     : e.discord !== "ok" ? ["souci", "Discord n'est pas joignable — clique sur ⟳ reconnecter"]
     : !e.jeu ? ["vide", "en attente d'un jeu à détecter"]
     : !enMarche ? ["pret", "Tout est bon — clique sur Démarrer !"]
@@ -640,9 +675,13 @@ async function rafraichir() {
     $("v-ligne").className = "ligne " + dit[0];
     $("v-ligne").textContent = dit[1];
   }
+  /* 🐉 CETTE PHRASE EST LA SIENNE. Elle guide l'utilisateur, autant que ce soit le dragon qui la
+     dise. Il n'ouvre la gueule que quand elle CHANGE — pas a chaque sondage, sinon il bavarderait
+     sans rien avoir a dire. */
+  if (derniereDite !== dit[1]) { derniereDite = dit[1]; if (window._dragonParle) window._dragonParle(dit[1]); }
   // 🔆 …et le bouton nomme s'allume, pour qu'on n'ait pas a chercher lequel des deux c'est
   $("b-steam").classList.toggle("appelle", e.steam === "eteint" || e.steam === "sansDebug");
-  $("b-discord").classList.toggle("appelle", e.steam === "ok" && e.discord !== "ok");
+  $("b-discord").classList.toggle("appelle", e.steam === "ok" && e.discord === "absent");
   $("v-source").textContent = ph === "cherche" ? "connexion à Steam…"
     : e.cible ? "lu dans " + e.cible
     : e.cibles.length ? e.cibles.length + " cibles Steam, aucune ne montre la ligne"
@@ -791,11 +830,12 @@ function peindrePartie(p) {
   if (!p || p.erreur) return;
   $("p-nom").textContent = p.nom || p.jeu || "—";
   $("p-date").textContent = [p.date ? "an " + p.date.split(".")[0] : null, p.version].filter(Boolean).join("  ·  ");
+  const plu = (n, mot) => "<b>" + n + "</b> " + mot + (n > 1 ? "s" : "");
   $("p-stats").innerHTML = [
-    p.flottes != null ? "<b>" + p.flottes + "</b> flottes" : null,
-    p.planetes != null ? "<b>" + p.planetes + "</b> planètes" : null,
+    p.flottes != null ? plu(p.flottes, "flotte") : null,
+    p.planetes != null ? plu(p.planetes, "planète") : null,
     p.dlcs ? "<b>" + p.dlcs + "</b> DLC" : null,
-    p.portrait ? "portrait <b>" + esc(p.portrait) + "</b>" : null,
+    p.espece ? esc(p.espece) : null,
   ].filter(Boolean).join(" &nbsp;·&nbsp; ")
     + (p.fichier ? "<div class=\"pfic\">" + esc(p.fichier) + "</div>" : "");
   const f = $("p-flag");
@@ -803,6 +843,14 @@ function peindrePartie(p) {
   const u = p.drapeau ? "/drapeau.png?j=" + J + "&v=" + Math.round(p.quand) : "";
   if (f.dataset.u !== u) { f.dataset.u = u; if (u) f.src = u; }
   f.hidden = !u;
+  /* 🖼️ le portrait est un APPOINT : il n'existe que si le fichier a ete depose. On ne le montre
+     donc qu'une fois charge — un 404 le laisse simplement cache, sans trou dans la mise en page. */
+  const g = $("p-portrait");
+  const v = p.portrait ? "/portrait.png?j=" + J + "&v=" + encodeURIComponent(p.portrait) : "";
+  if (g.dataset.u !== v) {
+    g.dataset.u = v; g.hidden = true;
+    if (v) { g.onload = () => { g.hidden = false; }; g.onerror = () => { g.hidden = true; }; g.src = v; }
+  }
 }
 
 for (const [t, c] of [["t-apercu", "c-apercu"], ["t-partie", "k-partie"], ["t-journal", "c-journal"]]) {
@@ -838,8 +886,10 @@ function peindreApercu(e) {
   jq.classList.toggle("creuse", !e.jaquette);
   tictac();
 }
-const tictac = () => { $("a-temps").textContent = apercu.debut && apercu.jeu ? "🎮 " + duree(apercu.debut) : ""; };
-setInterval(tictac, 1000);   // une seule ligne de texte par seconde : rien a recalculer, rien a repeindre d'autre
+// une seule ligne de texte par seconde — et rien du tout quand personne ne la regarde
+const tictac = () => { if (document.hidden) return;
+  $("a-temps").textContent = apercu.debut && apercu.jeu ? "🎮 " + duree(apercu.debut) : ""; };
+setInterval(tictac, 1000);
 /* 🏷️ CHOISIR SOI-MEME — devenu l'exception. Le jeu en cours est cherche dans la table publique de
    Discord et son application officielle empruntee automatiquement ; ceci n'est plus que l'echappatoire
    pour les jeux absents de la liste, ou pour afficher tout autre chose. */
@@ -909,7 +959,20 @@ $("b-cfg").onclick = ev => api("cfg", reglages(), ev.currentTarget).then(() => t
 $("c-heures").onchange = $("c-succes").onchange = $("c-auto").onchange = () => api("cfg", reglages());
 // une jaquette absente (jeu sans image sur le CDN) rend la main a l ecran de veille
 $("v-jaquette").onerror = () => { $("v-jaquette").hidden = true; $("v-veille").hidden = false; $("v-nosig").hidden = false; };
-rafraichir(); setInterval(rafraichir, 3000);
+/* ⏸️ LE SONDAGE S'ARRETE QUAND PERSONNE NE REGARDE — exactement ce que la pluie fait deja. Le cas
+   normal de ce logiciel, c'est de tourner des heures pendant que tu joues en plein ecran : la
+   fenetre est reduite, et elle demandait quand meme son etat 1 200 fois par heure. Au retour on
+   rafraichit tout de suite, pour ne jamais montrer du perime.
+   5 s et non 3 : le pont ne relit Steam que toutes les 8 a 10 s, sonder plus vite ne montre rien de
+   plus — et chaque clic rafraichit deja de lui-meme. */
+let minuteurEtat = null;
+const sonder = () => { clearInterval(minuteurEtat); minuteurEtat = setInterval(rafraichir, 5000); };
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { clearInterval(minuteurEtat); minuteurEtat = null; }
+  else { rafraichir(true); sonder(); }
+});
+// ⚠️ et si la page NAIT cachee, on ne sonde pas : `visibilitychange` ne se declenche qu'au CHANGEMENT
+rafraichir(true); if (!document.hidden) sonder();
 // 🚪 fermer une vue ne ferme plus rien : la console est l'application, la fenetre n'en est qu'une vue
 
 /* 🌧️ LA PLUIE, ET CE QUI L'EMPECHE DE COUTER CHER.
@@ -958,5 +1021,59 @@ rafraichir(); setInterval(rafraichir, 3000);
   b.onclick = () => { localStorage.setItem("pluie", veut() ? "off" : "on"); peindre(); veut() ? (taille(), demarre()) : stoppe(); };
   cv.parentElement.appendChild(b);
   peindre(); taille(); demarre();
+})();
+
+/* 🐉 LE DRAGON DIT LA PHRASE D'AIDE. Elle s'affiche au-dessus de l'ecran ; autant que ce soit lui
+   qui la prononce, gueule ouverte et fermee, le temps de la dire.
+   ⚠️ UNE SEULE LIGNE DU DESSIN CHANGE — celle des levres. Le dragon n'existe qu'une fois dans la
+   page et n'est jamais redessine : on remplace un element du tableau de lignes et on recolle. Le
+   cout est donc une ecriture de texte toutes les 110 ms pendant deux secondes, rien d'autre —
+   aucune image, aucune boucle d'animation, rien qui tienne le compositeur eveille.
+   Il se tait des que la fenetre passe derriere, et un bouton le debraye pour de bon. */
+(() => {
+  const el = document.getElementById("v-veille");
+  if (!el) return;
+  const lignes = el.textContent.split("\n");
+  const i = lignes.findIndex(l => l.includes("..........."));   // la rangee de points, ce sont ses levres
+  if (i < 0) return;
+  /* 🦷 GUEULE OUVERTE = UNE LIGNE DE PLUS, pas une ligne remplacee. Les levres deviennent des dents,
+     et une ligne de vide se glisse dessous. Comme le dessin est centre verticalement dans le tube,
+     grandir d'un cran fait monter la tete d'une demi-ligne et descendre la machoire d'autant : le
+     dragon a l'air de parler, alors qu'on n'a fait qu'inserer une ligne. */
+  const FERMEE = lignes[i];
+  const DENTS = FERMEE.replace("...........", "w w w w w w");
+  const CAVITE = FERMEE.replace("`...........'", "             ");
+  const veut = () => localStorage.getItem("dragon") !== "off";
+  let minuteur = null, ouvert = false;
+
+  const poser = o => {
+    if (o === ouvert) return;
+    ouvert = o;
+    const l = lignes.slice();                 // `lignes` garde toujours la version fermee
+    if (o) l.splice(i, 1, DENTS, CAVITE);
+    el.textContent = l.join("\n");
+  };
+  const taire = () => { clearInterval(minuteur); minuteur = null; poser(false); };
+
+  // appelee par rafraichir() quand la phrase change
+  window._dragonParle = phrase => {
+    if (!veut() || el.hidden || document.hidden) return taire();
+    clearInterval(minuteur);
+    // une syllabe toutes les 110 ms, borne entre une demi-seconde et trois : une phrase courte ne
+    // merite pas trois secondes de mime, une longue ne doit pas bloquer le dessin non plus
+    const fin = Date.now() + Math.min(3000, Math.max(500, String(phrase || "").length * 55));
+    minuteur = setInterval(() => {
+      if (Date.now() > fin || el.hidden) return taire();
+      poser(!ouvert);
+    }, 110);
+  };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) taire(); });
+
+  const b = document.createElement("button");
+  b.id = "b-dragon";
+  const peindre = () => { b.textContent = veut() ? "DRAGON ON" : "DRAGON OFF"; };
+  b.onclick = () => { localStorage.setItem("dragon", veut() ? "off" : "on"); peindre(); if (!veut()) taire(); };
+  el.parentElement.appendChild(b);
+  peindre();
 })();
 </script>
