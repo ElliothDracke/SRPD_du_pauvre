@@ -106,7 +106,7 @@ Discord only displays images it can fetch from a **public address** : a portrait
 If you want the little round species badge in the corner of the cover art, set `portraitsUrl` inside `config.json` :
 
 ```json
-"portraitsUrl": "https://raw.githubusercontent.com/ElliothDracke/SRPD_du_pauvre/main/portraits/"
+"portraitsUrl": "https://raw.githubusercontent.com/ElliothDracke/SRPD_du_pauvre/main/pastilles/"
 ```
 
 Leave it empty and there's just no badge, nothing breaks.
