@@ -264,11 +264,50 @@
   /* 🖥️ Un vrai moniteur de 1997 : plastique beige, biseau sorti facon Win9x, dalle enfoncee.
      Le gris ardoise faisait « sombre moderne » ; c'est la couleur du boitier qui date une machine. */
   /* un 21/9 sur un bureau de 1997, ca n'existait pas : on resserre pour que ca ressemble a un ecran */
-  .moniteur { background:linear-gradient(#ded6c2,#c9c0a8); border:2px outset #ece5d4; border-radius:6px 6px 10px 10px;
-    padding:10px 11px 0; box-shadow:0 2px 6px rgba(0,0,0,.45); margin:16px auto 0; max-width:86%; }
+  /* ⚠️ LA BORDURE EXTERIEURE EST UN ELEMENT, PAS UNE PROPRIETE. Un `border` se fait DECOUPER par
+     `clip-path` : sur les coins tronques du skin sci-fi il disparaissait. On empile donc deux
+     boites — `.moniteur` porte la bordure (sa couleur EST son fond, 2 px de marge intérieure) et
+     `.corps` porte la carrosserie, decoupee pareil mais plus petite. Le lisere tient tout autour.
+     Les 33 couleurs qui etaient en dur sont devenues des variables : un skin ne fait que les
+     redefinir, sans toucher au balisage ni ajouter le moindre cout. */
+  .moniteur {
+    /* 🎨 un beige SALE : kaki, desature, assombri. Le plastique d'un boitier de 1997 a jauni — un
+       creme lumineux ferait « meuble neuf », pas « machine de bureau ». */
+    --boitier:linear-gradient(180deg,#cdcab2 0%,#bcb9a1 26%,#a9a68e 60%,#96937c 84%,#85826c 100%);
+    --bord:#4f4d40; --arete:rgba(255,255,255,.6); --pied:rgba(0,0,0,.42);
+    --coin:10px; --decoupe:none; --brosse:none;
+    /* le cadre en degrade INVERSE — sombre en haut, clair en bas : c'est la signature d'une
+       surface creusee, la lumiere du ciel n'atteint pas le haut du creux. */
+    --cadre:linear-gradient(180deg,#7d7b66 0%,#8f8d76 34%,#a4a189 74%,#bab79f 100%);
+    --cadre-bord:#5e5c4c;
+    --lisere-sombre:#33322a; --lisere-clair:rgba(255,255,255,.34);
+    --texte:#3b3a2e; --marque:#63614f; --marque-ombre:rgba(255,255,255,.5);
+    --led-eteinte:#7a7864; --accent:#39d353;
+    --barre-creux:rgba(0,0,0,.46); --barre-arete:rgba(255,255,255,.6);
+    --bouton:linear-gradient(180deg,#c8c5ad,#adaa93 55%,#96937c);
+    --bouton-bord:#dcd9c1; --bouton-bord-bas:#63614f; --bouton-texte:#33322a; --bouton-forme:none;
+    --trame:.34; --grille:.05; --lueur:rgba(150,255,180,.09); --filet:transparent;
+    background:var(--bord); padding:2px; border-radius:var(--coin); clip-path:var(--decoupe);
+    margin:16px auto 0; max-width:86%; position:relative;
+    box-shadow:0 9px 24px rgba(0,0,0,.62), 0 1px 0 rgba(255,255,255,.08); }
+  .corps { background:var(--boitier), var(--brosse); border-radius:calc(var(--coin) - 2px);
+    clip-path:var(--decoupe); padding:0 12px; position:relative;
+    box-shadow: inset 0 1px 0 var(--arete), inset 0 -2px 5px var(--pied),
+                inset 1px 0 0 rgba(255,255,255,.32), inset -1px 0 0 rgba(0,0,0,.24); }
+  .bezel { display:flex; align-items:center; gap:10px; padding:9px 2px; position:relative; }
+  .temoin { width:16px; height:5px; border-radius:2px; flex:none; background:var(--accent);
+    box-shadow:0 0 7px var(--accent), inset 0 1px 0 rgba(255,255,255,.55); }
+  /* une aeration se lit au CREUX ET a l'arete eclairee juste a cote : une seule couleur donne un aplat */
+  .grille { flex:none; width:60px; height:13px;
+    background:repeating-linear-gradient(to right,
+      var(--barre-creux) 0 2px, var(--barre-arete) 2px 3px, transparent 3px 6px); }
+  .puits { background:var(--cadre); border:1px solid var(--cadre-bord); border-radius:11px; padding:10px;
+    box-shadow: inset 0 2px 5px rgba(0,0,0,.5), inset 0 -2px 2px rgba(255,255,255,.32); }
   /* un peu plus haut qu'un 21/9 : le dragon respire, et sa gueule ne touche plus NO SIGNAL */
-  .ecran { position:relative; aspect-ratio:460/238; border-radius:12px/9px; overflow:hidden; background:#070b07;
-    border:2px inset #a89f88; }
+  /* double lisere — un sombre puis un clair, colles : c'est ce qui donne l'epaisseur du verre */
+  .ecran { position:relative; aspect-ratio:460/238; border-radius:8px/6px; overflow:hidden; background:#070b07;
+    box-shadow: 0 0 0 1px var(--lisere-sombre), 0 0 0 2px var(--lisere-clair),
+                inset 0 2px 6px rgba(0,0,0,.95); }
   .ecran img { width:100%; height:100%; object-fit:cover; display:block; filter:saturate(.82) contrast(1.12) brightness(.94); }
   /* ⚠️ `display:block` ci-dessus BAT l'attribut `hidden` du navigateur : sans cette ligne, quitter
      un jeu laissait sa jaquette a l'ecran, avec l'economiseur et NO SIGNAL peints par-dessus. */
@@ -290,17 +329,70 @@
     font:9px "Courier New",monospace; letter-spacing:4px; color:#39d353; text-shadow:0 0 6px rgba(57,211,83,.5); }
   .nosignal[hidden] { display:none; }
   /* la facade du moniteur : marque gravee, temoin d'alimentation, et le bouton SteamDB monte DESSUS */
-  .socle { display:flex; align-items:center; gap:9px; padding:7px 3px 9px; font-size:11px; color:#463f30; }
-  .marque { font:9px "Courier New",monospace; letter-spacing:1.6px; color:#8a8069;
-    text-shadow:0 1px 0 rgba(255,255,255,.55); flex:none; }
-  .led { width:7px; height:7px; border-radius:50%; flex:none; background:#8c8471;
-    box-shadow:inset 0 1px 2px rgba(0,0,0,.55); }
-  .led.on { background:#39d353; box-shadow:inset 0 1px 2px rgba(0,0,0,.3), 0 0 6px rgba(57,211,83,.9); }
-  .bouton-pc { margin-left:auto; flex:none; font:9px "Courier New",monospace; letter-spacing:1.2px;
-    text-decoration:none; color:#3a3528; background:linear-gradient(#e8e1cf,#cec5ac);
-    border:2px outset #efe9d8; border-radius:3px; padding:3px 10px; }
-  .bouton-pc:hover { background:linear-gradient(#f2ecdc,#d8cfb6); }
-  .bouton-pc:active { border-style:inset; }
+  .socle { display:flex; align-items:center; gap:9px; padding:9px 2px 10px; font-size:11px; color:var(--texte); }
+  .marque { font:9px "Courier New",monospace; letter-spacing:1.8px; color:var(--marque);
+    text-shadow:0 1px 0 var(--marque-ombre); flex:none; margin:0 auto; }
+  .led { width:8px; height:8px; border-radius:50%; flex:none; background:var(--led-eteinte);
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.6); }
+  .led.on { background:var(--accent); box-shadow:inset 0 1px 2px rgba(0,0,0,.3), 0 0 8px var(--accent); }
+  .bouton-pc { flex:none; font:9px "Courier New",monospace; letter-spacing:1.2px; text-decoration:none;
+    color:var(--bouton-texte); background:var(--bouton);
+    border-top:1px solid var(--bouton-bord); border-left:1px solid var(--bouton-bord);
+    border-right:1px solid var(--bouton-bord-bas); border-bottom:1px solid var(--bouton-bord-bas);
+    border-radius:3px; padding:4px 12px; clip-path:var(--bouton-forme); }
+  .bouton-pc:hover { filter:brightness(1.1); }
+  .bouton-pc:active { box-shadow:inset 0 1px 3px rgba(0,0,0,.5); }
+  /* 🎛️ le changeur d'habillage appartient a la MACHINE, pas a ce qu'elle affiche : un petit bouton
+     rond sur la carrosserie, comme les reglages d'un vrai moniteur. */
+  .rond { margin-left:auto; width:14px; height:14px; border-radius:50%; padding:0; flex:none;
+    cursor:pointer; background:var(--bouton); border:1px solid var(--bouton-bord-bas);
+    box-shadow:inset 0 1px 0 var(--bouton-bord), 0 1px 2px rgba(0,0,0,.4); }
+  .rond:hover { filter:brightness(1.18); }
+  .rond:active { box-shadow:inset 0 1px 3px rgba(0,0,0,.55); }
+  .alim { width:16px; height:5px; border-radius:2px; flex:none; background:var(--accent);
+    box-shadow:0 0 7px var(--accent), inset 0 1px 0 rgba(255,255,255,.55); }
+
+  /* ═══ HABILLAGE : moderne ═══ */
+  .moniteur[data-skin="moderne"] {
+    --boitier:linear-gradient(180deg,#4a5059 0%,#373d45 24%,#282d33 60%,#181b1f 100%);
+    --bord:#0b0d10; --arete:rgba(255,255,255,.22); --pied:rgba(0,0,0,.78); --coin:17px;
+    --cadre:linear-gradient(180deg,#0d0f12 0%,#171a1f 40%,#252a31 80%,#363c45 100%);
+    --cadre-bord:#080a0c; --lisere-sombre:#000; --lisere-clair:rgba(255,255,255,.12);
+    --texte:#9aa2ae; --marque:#8b929d; --marque-ombre:rgba(0,0,0,.85); --led-eteinte:#343941;
+    --barre-creux:rgba(0,0,0,.8); --barre-arete:rgba(255,255,255,.22);
+    --bouton:linear-gradient(180deg,#4b525c,#31363d 55%,#23272c);
+    --bouton-bord:#646c78; --bouton-bord-bas:#101316; --bouton-texte:#ccd3dd;
+    --trame:.10; --grille:.02; }
+
+  /* ═══ HABILLAGE : sci-fi — metal brosse, QUATRE coins tronques ═══ */
+  .moniteur[data-skin="scifi"] {
+    --boitier:linear-gradient(180deg,#dfe8f1 0%,#b3c2d2 9%,#8496aa 24%,#9fb0c3 38%,
+              #6e8095 52%,#93a5b8 66%,#5b6c80 82%,#8496aa 92%,#485768 100%);
+    --brosse:repeating-linear-gradient(to right, rgba(255,255,255,.07) 0 1px, transparent 1px 3px);
+    --bord:#8fa4bb; --arete:rgba(255,255,255,.95); --pied:rgba(0,0,0,.62); --coin:4px;
+    --decoupe:polygon(17px 0, calc(100% - 17px) 0, 100% 17px, 100% calc(100% - 17px),
+              calc(100% - 17px) 100%, 17px 100%, 0 calc(100% - 17px), 0 17px);
+    --cadre:linear-gradient(180deg,#141d27 0%,#222d3a 38%,#374555 76%,#516072 100%);
+    --cadre-bord:#0f161e; --lisere-sombre:#070b0f; --lisere-clair:rgba(125,195,255,.6);
+    --texte:#dde9f6; --marque:#e4f2ff; --marque-ombre:rgba(0,0,0,.75);
+    --led-eteinte:#3d4956; --accent:#4db8ff;
+    --barre-creux:rgba(0,0,0,.62); --barre-arete:rgba(205,232,255,.95);
+    --bouton:linear-gradient(180deg,#17293c,#0c1927 60%,#081119);
+    --bouton-bord:#63b8f0; --bouton-bord-bas:#2a6d9e; --bouton-texte:#c4e7ff;
+    --bouton-forme:polygon(9px 0,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,9px 100%,0 50%);
+    --trame:.14; --grille:.03; --lueur:rgba(120,200,255,.2); --filet:rgba(150,210,255,.55); }
+  .moniteur[data-skin="scifi"] .bezel { border-bottom:1px solid var(--filet); box-shadow:0 1px 0 rgba(255,255,255,.32); }
+  .moniteur[data-skin="scifi"] .socle { border-top:1px solid var(--filet); box-shadow:0 -1px 0 rgba(255,255,255,.32); }
+  .moniteur[data-skin="scifi"] .marque { margin:0; padding:3px 10px; border-radius:2px;
+    background:linear-gradient(180deg,#0d1620,#1a2735); border:1px solid rgba(125,195,255,.5);
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.75), 0 1px 0 rgba(255,255,255,.24); }
+  .moniteur[data-skin="scifi"] .grille { margin-left:auto; }
+  .moniteur[data-skin="scifi"] .rond { clip-path:none; border-radius:50%; }
+  .moniteur[data-skin="scifi"] .corps::before,
+  .moniteur[data-skin="scifi"] .corps::after { content:""; position:absolute; left:0; right:0; height:1px;
+    background:rgba(0,0,0,.3); box-shadow:0 1px 0 rgba(255,255,255,.36); pointer-events:none; }
+  .moniteur[data-skin="scifi"] .corps::before { top:35px; }
+  .moniteur[data-skin="scifi"] .corps::after { bottom:35px; }
   /* 🌧️ la pluie tombe DANS le tube, derriere le dessin : elle appartient a l'ecran, pas a la page.
      Elle disparait des qu'une jaquette s'affiche — un jeu detecte, c'est du signal, plus de la veille. */
   #pluie { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; opacity:.42; }
@@ -367,8 +459,11 @@
   </div>
   <div id="v-ligne" class="ligne vide">recherche…</div>
   <div class="filet"></div>
-  <div class="moniteur">
-    <div class="ecran">
+  <div class="moniteur" id="v-moniteur"><div class="corps">
+    <div class="bezel">
+      <span class="temoin"></span><span class="marque">SRPD&#8209;1000</span><span class="grille"></span>
+    </div>
+    <div class="puits"><div class="ecran">
       <canvas id="pluie"></canvas>
       <img id="v-jaquette" alt="" hidden>
       <pre id="v-veille" class="veille">   .:'                                  `:.
@@ -393,14 +488,15 @@
                ` :`.     .': '
                 `:  `"""'  :'</pre>
       <div class="nosignal" id="v-nosig">NO SIGNAL</div>
-    </div>
+    </div></div>
     <div class="socle">
-      <span class="marque">SRPD&#8209;1000</span>
       <span class="led" id="v-led"></span>
       <span id="v-jeu">recherche…</span>
+      <button class="rond" id="b-skin" title="Changer l'habillage du moniteur"></button>
       <a id="v-sdb" class="bouton-pc" href="#" target="_blank" rel="noreferrer" hidden>SteamDB</a>
+      <span class="alim"></span>
     </div>
-  </div>
+  </div></div>
   <!-- la commande principale sous ce qu'elle commande, centree : c'est le geste de l'app -->
   <div class="actions">
     <button class="fort" id="b-start">▶&nbsp; Démarrer</button>
@@ -1075,5 +1171,24 @@ rafraichir(true); if (!document.hidden) sonder();
   b.onclick = () => { localStorage.setItem("dragon", veut() ? "off" : "on"); peindre(); if (!veut()) taire(); };
   el.parentElement.appendChild(b);
   peindre();
+})();
+
+/* 🎛️ TROIS HABILLAGES POUR LE MEME MONITEUR. Un skin ne redefinit que des variables CSS — aucune
+   image, aucun balisage change, aucune boucle : le navigateur repeint une fois et n'y revient plus.
+   Le bouton vit sur la CARROSSERIE et pas sur la dalle : il appartient a la machine, pas a ce
+   qu'elle affiche. Le choix survit au rechargement, comme la pluie et le dragon. */
+(() => {
+  const m = document.getElementById("v-moniteur"), b = document.getElementById("b-skin");
+  if (!m || !b) return;
+  const SKINS = ["", "moderne", "scifi"];
+  const NOMS = { "": "rétro CRT", moderne: "moderne sombre", scifi: "sci-fi argenté" };
+  const poser = s => {
+    if (s) m.dataset.skin = s; else delete m.dataset.skin;
+    b.title = "Habillage : " + NOMS[s] + " — clique pour changer";
+    localStorage.setItem("skin", s);
+  };
+  b.onclick = () => poser(SKINS[(SKINS.indexOf(localStorage.getItem("skin") || "") + 1) % SKINS.length]);
+  const garde = localStorage.getItem("skin");
+  poser(SKINS.includes(garde) ? garde : "");
 })();
 </script>
