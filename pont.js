@@ -249,7 +249,7 @@ async function _brancher(id, repli) {
   const vieux = rpc;
   rpc = null; pret = false; etat.discord = "?";
   await jeter(vieux);
-  clientActuel = cible; dernierEnvoye = null;      // nouvelle application = il faut tout re-pousser
+  clientActuel = cible; dernierEnvoye = dernierFort = null;   // nouvelle application = tout re-pousser
   /* ⏱️ ON CHRONOMETRE LA POIGNEE DE MAIN. Le tuyau de Discord ne se libere pas d'un coup quand un
      client s'en va : en enchainant les relances, la connexion passe de quasi instantanee a plusieurs
      secondes. Sans chiffre on croit que c'est nous qui ramons. */
@@ -384,7 +384,8 @@ const survol = jeu => {
   return bouts.length ? bouts.join("  ·  ").slice(0, 128) : jeu;
 };
 
-let dernierEnvoye = null;
+let dernierEnvoye = null, dernierFort = null, quandEnvoye = 0;
+const RECUL_BULLE = 30000;   // ce qui ne fait que suivre n'ecrit qu'une fois par demi-minute
 async function pousser(jeu, ligne) {
   if (!pret || !rpc) return;   // le raccord d'application se fait en amont, des la lecture
   const signature = jeu + "\u0000" + (ligne || "");
@@ -401,11 +402,25 @@ async function pousser(jeu, ligne) {
   const petite = cfg.portraitsUrl && p && p.fichierPortrait && p.jeu && jeu
     && p.jeu.toLowerCase() === jeu.toLowerCase()
     ? cfg.portraitsUrl.replace(/\/*$/, "/") + encodeURIComponent(p.fichierPortrait) : "";
-  /* ⚠️ LA SIGNATURE PORTE TOUT CE QUI PART — jeu, ligne, premiere ligne composee, image ET bulle.
-     Avec le jeu et la ligne seuls, un succes debloque ne repartait jamais, et la jaquette qui
-     arrive UN TOUR APRES le nom du jeu (l'appid se lit plus tard) restait le logo pour toujours.
-     Meme piege pour la bulle : la date avance a chaque autosave sans que le jeu ni la ligne bougent. */
-  if (signature + details + image + bulle + petite === dernierEnvoye) return;   // rien n'a change : on n'ecrit pas
+  /* ⚠️ DEUX SIGNATURES, PARCE QUE TOUT NE MERITE PAS D'ECRIRE.
+     Le FORT — jeu, ligne Steam, heures et succes, jaquette, pastille — justifie un envoi immediat :
+     ce sont des evenements que l'utilisateur vient de provoquer.
+     La BULLE, elle, ne fait que suivre : elle porte la date de la sauvegarde, au mois pres. A
+     vitesse rapide un mois passe en quelques secondes, donc chaque autosave declenchait un envoi —
+     constate dans le journal : cinq ecritures a dix secondes d'intervalle avec la MEME ligne Steam,
+     qui elle ne porte que l'annee. Elle ne peut donc plus provoquer qu'un envoi toutes les 30 s.
+     Discord plafonne de toute facon `setActivity` a une mise a jour toutes les 15 s : ecrire plus
+     souvent ne changeait rien a l'ecran, ca ne faisait que remplir le journal. */
+  /* ⚠️ UN SEPARATEUR ENTRE CHAQUE CHAMP. Colles bout a bout, deux etats differents peuvent former
+     la meme chaine — « AB » + « C » et « A » + « BC » se ressemblent trop pour qu'on parie dessus.
+     Un caractere nul par jointure — il ne peut apparaitre dans aucun de ces champs — et la
+     comparaison redevient exacte. */
+  const SEP = "\u0000";
+  const fort = [signature, details, image, petite].join(SEP);
+  const tout = fort + SEP + bulle;
+  if (tout === dernierEnvoye) return;                       // rien du tout n'a bouge
+  const suiviste = fort === dernierFort;                    // seule la bulle a change
+  if (suiviste && Date.now() - quandEnvoye < RECUL_BULLE) return;
   if (!debut) debut = Date.now();
   etat.debut = debut;   // l'aperçu recalcule le chrono lui-meme, comme le fait Discord
   const act = {
@@ -416,15 +431,19 @@ async function pousser(jeu, ligne) {
   };
   if (ligne) act.state = ligne.length > 128 ? ligne.slice(0, 125) + "..." : ligne;
   if (petite) { act.smallImageKey = petite; act.smallImageText = (p && p.espece) || jeu; }
-  try { await rpc.setActivity(act); dernierEnvoye = signature + details + image + bulle + petite; etat.derniereEcriture = new Date().toLocaleTimeString("fr-FR");
-    dire("envoye a Discord : " + jeu + (ligne ? " — " + ligne : ""), "ok"); }
+  try { await rpc.setActivity(act);
+    dernierEnvoye = tout; dernierFort = fort; quandEnvoye = Date.now();
+    etat.derniereEcriture = new Date().toLocaleTimeString("fr-FR");
+    // 🤫 un envoi qui ne fait que rattraper la date ne se raconte pas : le journal doit rester
+    //    lisible, et ce qu'on y cherche ce sont les evenements, pas le tic-tac du jeu.
+    if (!suiviste) dire("envoye a Discord : " + jeu + (ligne ? " — " + ligne : ""), "ok"); }
   catch (e) { dire("echec setActivity : " + e.message, "ko"); }
 }
 async function effacer() {
   if (!pret || !rpc) return;
   if (dernierEnvoye === null) return;
   try { await rpc.clearActivity(); } catch (e) {}
-  dernierEnvoye = null; debut = null; dire("plus de jeu — carte effacee");
+  dernierEnvoye = dernierFort = null; debut = null; dire("plus de jeu — carte effacee");
 }
 
 /* ── un tour de lecture ───────────────────────────────────────────────────────
@@ -894,7 +913,7 @@ async function action(u) {
   }
   if (quoi === "quitter") { programmerSortie(0, "demande de l'utilisateur"); return {}; }
   if (quoi === "reduire") { await reduireFenetre(); return {}; }
-  if (quoi === "choisir") { etat.ligne = u.searchParams.get("l"); dernierEnvoye = null; await pousser(etat.jeu, etat.ligne); return {}; }
+  if (quoi === "choisir") { etat.ligne = u.searchParams.get("l"); dernierEnvoye = dernierFort = null; await pousser(etat.jeu, etat.ligne); return {}; }
   if (quoi === "cfg") {
     for (const k of ["montrerHeures", "montrerSucces", "autoApp"]) {   // interrupteurs : absent = false, il faut donc les lire a part
       const v = u.searchParams.get(k); if (v !== null) cfg[k] = v === "1";
