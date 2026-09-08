@@ -15,32 +15,46 @@ A web applet to link anything displayed from your Steam rich presence directly o
 
 <img width="402" height="192" alt="image" src="https://github.com/user-attachments/assets/e44eb501-2792-4a4b-b123-2d91e3c9faf1" />
 
+<br> </br>
+
 Uses steam's Devtool to locally open a 127.0.0.x applet web page with an interactive UI, allowing you to stop/launch the script anytime or toggle on/off display of achievements or hours played.
+
 
 - Gui applet with an option panel :
 
 <img width="696" height="607" alt="image" src="https://github.com/user-attachments/assets/a7c10b08-8e34-4ff4-8598-1c3468f0ebe4" />
 
+<br> </br>
+
 - A fake retro PC screen to display your currently playing game cover art+link to steam db : 
 
 <img width="2214" height="490" alt="image" src="https://github.com/user-attachments/assets/027a3e72-34ba-4646-9bd3-cd82a174d86a" />
 
+<br> </br>
 
 - A preview for what's gonna be displayed on your discord activity : 
 
 <img width="843" height="174" alt="image" src="https://github.com/user-attachments/assets/2815d1ab-8e1a-4b20-98f5-2fad5dc581e3" />
 
+<br> </br>
+
 - Detects if anything goes wrong, is missing ( like wrong Id, missing dependencies, steam not launched, discord not connected .. ) 
 
 :<img width="901" height="139" alt="image" src="https://github.com/user-attachments/assets/9a215592-9f6c-46c5-9155-86575f3c8516" />
+
+<br> </br>
 
 - A journal log : 
 
 <img width="888" height="336" alt="image" src="https://github.com/user-attachments/assets/8f0ff266-806b-4f0d-9b7d-893f1f8499a1" />
 
+<br> </br>
+
 - A cosmetic save detection module with flag reconstruction and species detection ONLY FOR STELLARIS FOR NOW ( maybe it works with other paradox games but I haven't tested it ) :
 
 <img width="910" height="249" alt="image" src="https://github.com/user-attachments/assets/ce36e09e-b51e-49ad-bc5c-ac6fdc40c826" />
+
+<br> </br>
 
 Can display : Game name, game's cover art, Steam rich presence, total game time played and number of achievements. ( you can also write any text inside of the game's name using the " changer " button : 
 
